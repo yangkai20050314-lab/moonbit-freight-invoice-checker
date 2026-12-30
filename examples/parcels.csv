@@ -1,0 +1,5 @@
+shipment_id,parcel_id,length,width,height,length_unit,actual_weight,weight_unit
+001,A,40,30,50,cm,5,kg
+001,B,20,20,20,cm,8.01,kg
+1,C,20,20,20,cm,8.01,kg
+SHP-MISSING-LEN,D,,30,50,cm,5,kg

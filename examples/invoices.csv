@@ -1,0 +1,6 @@
+invoice_id,shipment_id,currency,stated_total_cents
+001,001,USD,13007
+1,1,USD,900
+INV-DUP,001,USD,13000
+INV-CONFLICT,001,USD,13000
+INV-MIXED-FX,001,USD,13000
