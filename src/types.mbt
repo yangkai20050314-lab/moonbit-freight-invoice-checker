@@ -55,6 +55,7 @@ pub(all) enum IssueCode {
   MissingAmount
   InvalidAmount
   MissingInvoiceHeader
+  MissingChargeLines
   DuplicateInvoiceHeaderConflict
   LineKeyConflict
   ArithmeticOverflow
@@ -302,6 +303,7 @@ pub fn IssueCode::label(self : IssueCode) -> String {
     MissingAmount => "MISSING_AMOUNT"
     InvalidAmount => "INVALID_AMOUNT"
     MissingInvoiceHeader => "MISSING_INVOICE_HEADER"
+    MissingChargeLines => "MISSING_CHARGE_LINES"
     DuplicateInvoiceHeaderConflict => "DUPLICATE_INVOICE_HEADER_CONFLICT"
     LineKeyConflict => "LINE_KEY_CONFLICT"
     ArithmeticOverflow => "ARITHMETIC_OVERFLOW"

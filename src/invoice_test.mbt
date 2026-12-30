@@ -280,3 +280,79 @@ test "T7 mixed currency on 001 F02=EUR blocks 001 without FX conversion while in
   assert_eq(r1.detail_sum_cents, Some(900L))
   assert_eq(r1.variance_cents, Some(0L))
 }
+
+///|
+test "P0 regression: invoice with no detail lines (zero or non-zero stated total) is blocked, while explicit zero line passes" {
+  let headers : Array[@freight_invoice_checker.InvoiceHeaderInput] = [
+    {
+      source_row: 2,
+      invoice_id: "EMPTY-ZERO",
+      shipment_id: "S1",
+      currency: "USD",
+      stated_total_cents: Some(0L),
+      raw_total: "0",
+    },
+    {
+      source_row: 3,
+      invoice_id: "EMPTY-POS",
+      shipment_id: "S2",
+      currency: "USD",
+      stated_total_cents: Some(500L),
+      raw_total: "500",
+    },
+    {
+      source_row: 4,
+      invoice_id: "VALID-ZERO",
+      shipment_id: "S3",
+      currency: "USD",
+      stated_total_cents: Some(0L),
+      raw_total: "0",
+    },
+  ]
+  let lines : Array[@freight_invoice_checker.ChargeLineInput] = [
+    {
+      source_row: 10,
+      invoice_id: "VALID-ZERO",
+      line_key: "F01",
+      charge_type: "WAIVED_FEE",
+      currency: "USD",
+      amount_cents: Some(0L),
+      raw_amount: "0",
+    },
+  ]
+  let (reports, global_issues) = @freight_invoice_checker.audit_invoices(
+    headers, lines,
+  )
+  assert_eq(global_issues.length(), 0)
+  assert_eq(reports.length(), 3)
+
+  // EMPTY-POS
+  assert_eq(reports[0].invoice_id, "EMPTY-POS")
+  assert_eq(reports[0].status, @freight_invoice_checker.Blocked)
+  assert_eq(reports[0].detail_sum_cents, None)
+  assert_eq(reports[0].variance_cents, None)
+  assert_eq(reports[0].uncontested_sum_cents, None)
+  assert_eq(
+    reports[0].issues[0].code,
+    @freight_invoice_checker.MissingChargeLines,
+  )
+  assert_eq(reports[0].issues[0].source_rows, [3])
+
+  // EMPTY-ZERO (critical P0 case: must NOT match 0 == 0 when lines are missing!)
+  assert_eq(reports[1].invoice_id, "EMPTY-ZERO")
+  assert_eq(reports[1].status, @freight_invoice_checker.Blocked)
+  assert_eq(reports[1].detail_sum_cents, None)
+  assert_eq(reports[1].variance_cents, None)
+  assert_eq(reports[1].uncontested_sum_cents, None)
+  assert_eq(
+    reports[1].issues[0].code,
+    @freight_invoice_checker.MissingChargeLines,
+  )
+  assert_eq(reports[1].issues[0].source_rows, [2])
+
+  // VALID-ZERO (explicit 0-cent detail line legitimately reconciles to 0)
+  assert_eq(reports[2].invoice_id, "VALID-ZERO")
+  assert_eq(reports[2].status, @freight_invoice_checker.Matched)
+  assert_eq(reports[2].detail_sum_cents, Some(0L))
+  assert_eq(reports[2].variance_cents, Some(0L))
+}

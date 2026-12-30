@@ -314,6 +314,21 @@ pub fn audit_invoices(
     }
     raw_lines.sort_by(compare_charge_line)
 
+    if raw_lines.length() == 0 {
+      let hdr_source_rows : Array[Int32] = []
+      for h in hdrs {
+        hdr_source_rows.push(h.source_row)
+      }
+      issues.push({
+        code: MissingChargeLines,
+        entity_id: iid,
+        source_rows: hdr_source_rows,
+        detail: "Invoice '" +
+        iid +
+        "' has no charge detail lines; refusing to reconcile an empty invoice",
+      })
+    }
+
     let line_currencies : Map[String, Bool] = Map([])
     let line_currency_list : Array[String] = []
     let all_line_rows : Array[Int32] = []
@@ -547,7 +562,9 @@ pub fn audit_invoices(
         None => sum_overflow = true
       }
     }
-    let uncontested_opt = if has_currency_error || sum_overflow {
+    let uncontested_opt = if has_currency_error ||
+      sum_overflow ||
+      accepted_lines.length() == 0 {
       None
     } else {
       Some(uncontested_sum)
