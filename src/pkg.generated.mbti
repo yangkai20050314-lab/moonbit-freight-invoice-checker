@@ -1,0 +1,233 @@
+// Generated file, DON'T EDIT IT
+package "yangkai20050314-lab/freight_invoice_checker"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn audit_all(TariffRule, Array[ParcelInput], Array[InvoiceHeaderInput], Array[ChargeLineInput]) -> FullAuditReport
+
+pub fn audit_invoices(Array[InvoiceHeaderInput], Array[ChargeLineInput]) -> (Array[InvoiceAuditReport], Array[AuditIssue])
+
+pub fn audit_shipments(TariffRule, Array[ParcelInput]) -> Array[ShipmentWeightReport]
+
+pub fn default_cm_kg_rule() -> TariffRule
+
+pub fn evaluate_piece_weight(TariffRule, ParcelInput) -> Result[PieceWeightResult, Array[AuditIssue]]
+
+pub fn format_cents(Int64) -> String
+
+pub fn format_mg_as_kg(Int64) -> String
+
+pub fn parse_charge_lines_csv(String) -> Array[ChargeLineInput]
+
+pub fn parse_csv_rows(String) -> Array[(Int32, Array[String])]
+
+pub fn parse_decimal_scaled(String, Int32, Bool) -> Int64?
+
+pub fn parse_exact_int64(String, Bool) -> Int64?
+
+pub fn parse_invoice_headers_csv(String) -> Array[InvoiceHeaderInput]
+
+pub fn parse_parcels_csv(String) -> Array[ParcelInput]
+
+pub fn render_json_report(FullAuditReport) -> String
+
+pub fn render_markdown_report(FullAuditReport) -> String
+
+pub fn validate_tariff_rule(TariffRule) -> Array[AuditIssue]
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct AcceptedChargeLine {
+  source_row : Int32
+  invoice_id : String
+  line_key : String
+  charge_type : String
+  currency : String
+  amount_cents : Int64
+  duplicate_count : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AuditIssue {
+  code : IssueCode
+  entity_id : String
+  source_rows : Array[Int32]
+  detail : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AuditStatus {
+  Matched
+  VarianceFound
+  Blocked
+}
+pub fn AuditStatus::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ChargeLineInput {
+  source_row : Int32
+  invoice_id : String
+  line_key : String
+  charge_type : String
+  currency : String
+  amount_cents : Int64?
+  raw_amount : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ConflictGroup {
+  invoice_id : String
+  line_key : String
+  rows : Array[ChargeLineInput]
+  reason : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DuplicateRecord {
+  invoice_id : String
+  line_key : String
+  charge_type : String
+  currency : String
+  amount_cents : Int64
+  kept_source_row : Int32
+  dropped_source_rows : Array[Int32]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FullAuditReport {
+  shipments : Array[ShipmentWeightReport]
+  invoices : Array[InvoiceAuditReport]
+  global_issues : Array[AuditIssue]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct InvoiceAuditReport {
+  invoice_id : String
+  shipment_id : String
+  currency : String
+  status : AuditStatus
+  stated_total_cents : Int64?
+  detail_sum_cents : Int64?
+  variance_cents : Int64?
+  uncontested_sum_cents : Int64?
+  accepted_lines : Array[AcceptedChargeLine]
+  exact_duplicates : Array[DuplicateRecord]
+  conflict_groups : Array[ConflictGroup]
+  issues : Array[AuditIssue]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct InvoiceHeaderInput {
+  source_row : Int32
+  invoice_id : String
+  shipment_id : String
+  currency : String
+  stated_total_cents : Int64?
+  raw_total : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IssueCode {
+  InvalidDivisor
+  InvalidRoundingStep
+  MissingDimension
+  NonPositiveDimension
+  MissingWeight
+  NonPositiveWeight
+  MissingUnit
+  UnitMismatch
+  MissingInvoiceId
+  MissingLineKey
+  MissingCurrency
+  InvalidCurrency
+  MixedCurrency
+  CurrencyMismatch
+  MissingAmount
+  InvalidAmount
+  MissingInvoiceHeader
+  DuplicateInvoiceHeaderConflict
+  LineKeyConflict
+  ArithmeticOverflow
+}
+pub fn IssueCode::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LengthUnit {
+  Cm
+  Inch
+}
+pub fn LengthUnit::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ParcelInput {
+  source_row : Int32
+  shipment_id : String
+  parcel_id : String
+  length_centi : Int64?
+  width_centi : Int64?
+  height_centi : Int64?
+  actual_mg : Int64?
+  length_unit_raw : String
+  weight_unit_raw : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PieceWeightResult {
+  source_row : Int32
+  parcel_id : String
+  actual_mg : Int64
+  volumetric_raw : Int64
+  volumetric_mg_floor : Int64
+  volumetric_rem : Int64
+  divisor : Int64
+  basis : WeightBasis
+  chargeable_mg : Int64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ShipmentWeightReport {
+  shipment_id : String
+  status : AuditStatus
+  pieces : Array[PieceWeightResult]
+  chargeable_mg : Int64?
+  per_piece_total_mg : Int64?
+  consolidated_actual_mg : Int64?
+  consolidated_volumetric_mg_floor : Int64?
+  consolidated_volumetric_rem : Int64?
+  consolidated_chargeable_mg : Int64?
+  consolidation_gap_mg : Int64?
+  issues : Array[AuditIssue]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TariffRule {
+  length_unit : LengthUnit
+  weight_unit : WeightUnit
+  volumetric_divisor : Int64
+  rounding_step_mg : Int64
+  per_piece_mode : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WeightBasis {
+  Actual
+  Volumetric
+  Equal
+}
+pub fn WeightBasis::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WeightUnit {
+  Kg
+  Lb
+}
+pub fn WeightUnit::label(Self) -> String
+
+// Type aliases
+
+// Traits
