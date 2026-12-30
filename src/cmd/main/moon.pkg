@@ -1,0 +1,5 @@
+import {
+  "yangkai20050314-lab/freight_invoice_checker",
+}
+
+pkgtype(kind: "executable")
