@@ -96,11 +96,11 @@ fn compare_opt_int64(a : Int64?, b : Int64?) -> Int32 {
 /// Deterministic comparator for ChargeLineInput so conflict quarantine and output
 /// ordering are strictly invariant under any input row permutation.
 fn compare_charge_line(a : ChargeLineInput, b : ChargeLineInput) -> Int32 {
-  let c1 = a.invoice_id.compare(b.invoice_id)
+  let c1 = compare_lex(a.invoice_id, b.invoice_id)
   if c1 != 0 {
     return c1
   }
-  let c2 = a.line_key.compare(b.line_key)
+  let c2 = compare_lex(a.line_key, b.line_key)
   if c2 != 0 {
     return c2
   }
@@ -108,15 +108,15 @@ fn compare_charge_line(a : ChargeLineInput, b : ChargeLineInput) -> Int32 {
   if c3 != 0 {
     return c3
   }
-  let c4 = a.currency.compare(b.currency)
+  let c4 = compare_lex(a.currency, b.currency)
   if c4 != 0 {
     return c4
   }
-  let c5 = a.charge_type.compare(b.charge_type)
+  let c5 = compare_lex(a.charge_type, b.charge_type)
   if c5 != 0 {
     return c5
   }
-  let c6 = a.raw_amount.compare(b.raw_amount)
+  let c6 = compare_lex(a.raw_amount, b.raw_amount)
   if c6 != 0 {
     return c6
   }
@@ -205,9 +205,9 @@ pub fn audit_invoices(
     }
   }
 
-  all_invoice_ids.sort()
+  all_invoice_ids.sort_by(compare_lex)
   global_issues.sort_by(fn(a, b) {
-    let c = a.detail.compare(b.detail)
+    let c = compare_lex(a.detail, b.detail)
     if c != 0 {
       c
     } else if a.source_rows.length() > 0 && b.source_rows.length() > 0 {
@@ -398,7 +398,7 @@ pub fn audit_invoices(
     }
 
     // 3. Check mixed currencies across lines & mismatch against header currency
-    line_currency_list.sort()
+    line_currency_list.sort_by(compare_lex)
     all_line_rows.sort()
     if line_currency_list.length() > 1 {
       has_currency_error = true
@@ -440,7 +440,7 @@ pub fn audit_invoices(
     }
 
     // 4. Permutation-invariant deduplication and full-group conflict quarantine
-    key_list.sort()
+    key_list.sort_by(compare_lex)
     for lk in key_list {
       let group = match by_key.get(lk) {
         Some(arr) => arr.copy()

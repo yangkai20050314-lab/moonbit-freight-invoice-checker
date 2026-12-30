@@ -2,6 +2,32 @@
 const MAX_INT64 : Int64 = 9_223_372_036_854_775_807L
 
 ///|
+/// Standard lexicographical string comparison (code-point order, not shortlex),
+/// ensuring cross-language deterministic sorting (e.g. "001" < "1").
+fn compare_lex(a : String, b : String) -> Int32 {
+  let ca = a.to_array()
+  let cb = b.to_array()
+  let la = ca.length()
+  let lb = cb.length()
+  let min_len = if la < lb { la } else { lb }
+  let mut i = 0
+  while i < min_len {
+    let diff = ca[i].to_int() - cb[i].to_int()
+    if diff != 0 {
+      return if diff < 0 { -1 } else { 1 }
+    }
+    i += 1
+  }
+  if la < lb {
+    -1
+  } else if la > lb {
+    1
+  } else {
+    0
+  }
+}
+
+///|
 /// Trim ASCII spaces/tabs/CR/LF and convert ASCII A-Z to a-z.
 fn normalize_token(s : String) -> String {
   let chars = s.to_array()
@@ -413,7 +439,7 @@ pub fn audit_shipments(
       }
     }
   }
-  shipment_ids.sort()
+  shipment_ids.sort_by(compare_lex)
 
   let reports : Array[ShipmentWeightReport] = []
   for sid in shipment_ids {
@@ -424,7 +450,7 @@ pub fn audit_shipments(
     // Sort deterministically by (parcel_id, source_row)
     let list = raw_list.copy()
     list.sort_by(fn(a, b) {
-      let c = a.parcel_id.compare(b.parcel_id)
+      let c = compare_lex(a.parcel_id, b.parcel_id)
       if c != 0 {
         c
       } else {
