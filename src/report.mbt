@@ -1,0 +1,276 @@
+///|
+fn json_escape(s : String) -> String {
+  let buf = StringBuilder()
+  buf.write_char('"')
+  for c in s.to_array() {
+    if c == '"' {
+      buf.write_string("\\\"")
+    } else if c == '\\' {
+      buf.write_string("\\\\")
+    } else if c == '\n' {
+      buf.write_string("\\n")
+    } else if c == '\r' {
+      buf.write_string("\\r")
+    } else if c == '\t' {
+      buf.write_string("\\t")
+    } else {
+      buf.write_char(c)
+    }
+  }
+  buf.write_char('"')
+  buf.to_string()
+}
+
+///|
+fn format_opt_mg(v : Int64?) -> String {
+  match v {
+    Some(x) => format_mg_as_kg(x) + " kg"
+    None => "BLOCKED"
+  }
+}
+
+///|
+fn format_opt_cents_signed(v : Int64?) -> String {
+  match v {
+    Some(x) => {
+      let prefix = if x > 0L { "+" } else { "" }
+      prefix + x.to_string() + " cents (" + prefix + format_cents(x) + ")"
+    }
+    None => "BLOCKED"
+  }
+}
+
+///|
+fn format_opt_int64_json(v : Int64?) -> String {
+  match v {
+    Some(x) => x.to_string()
+    None => "null"
+  }
+}
+
+///|
+fn format_rows_list(rows : Array[Int32]) -> String {
+  let buf = StringBuilder()
+  buf.write_char('[')
+  let mut i = 0
+  for r in rows {
+    if i > 0 {
+      buf.write_string(", ")
+    }
+    buf.write_string(r.to_string())
+    i += 1
+  }
+  buf.write_char(']')
+  buf.to_string()
+}
+
+///|
+/// Render a deterministic human-readable Markdown audit report with full source-row traceability.
+pub fn render_markdown_report(report : FullAuditReport) -> String {
+  let buf = StringBuilder()
+  buf.write_string("# Freight Invoice Audit Report\n\n")
+
+  buf.write_string("## 1. Shipment Chargeable Weight Audit\n\n")
+  if report.shipments.length() == 0 {
+    buf.write_string("_No shipment records supplied._\n\n")
+  } else {
+    buf.write_string(
+      "| Shipment ID | Status | Chargeable (Contract) | Per-Piece Sum | Consolidated Ref | Mode Gap | Issues |\n",
+    )
+    buf.write_string("|---|---|---:|---:|---:|---:|---:|\n")
+    for s in report.shipments {
+      buf.write_string("| `")
+      buf.write_string(s.shipment_id)
+      buf.write_string("` | ")
+      buf.write_string(s.status.label())
+      buf.write_string(" | ")
+      buf.write_string(format_opt_mg(s.chargeable_mg))
+      buf.write_string(" | ")
+      buf.write_string(format_opt_mg(s.per_piece_total_mg))
+      buf.write_string(" | ")
+      buf.write_string(format_opt_mg(s.consolidated_chargeable_mg))
+      buf.write_string(" | ")
+      buf.write_string(format_opt_mg(s.consolidation_gap_mg))
+      buf.write_string(" | ")
+      buf.write_string(s.issues.length().to_string())
+      buf.write_string(" |\n")
+    }
+    buf.write_string("\n")
+    for s in report.shipments {
+      if s.issues.length() > 0 {
+        buf.write_string("- **Shipment `")
+        buf.write_string(s.shipment_id)
+        buf.write_string("` BLOCKED**:\n")
+        for iss in s.issues {
+          buf.write_string("  - `[")
+          buf.write_string(iss.code.label())
+          buf.write_string("]` rows=")
+          buf.write_string(format_rows_list(iss.source_rows))
+          buf.write_string(": ")
+          buf.write_string(iss.detail)
+          buf.write_string("\n")
+        }
+      }
+    }
+    buf.write_string("\n")
+  }
+
+  buf.write_string("## 2. Invoice Charge Reconciliation\n\n")
+  if report.invoices.length() == 0 {
+    buf.write_string("_No invoice records supplied._\n\n")
+  } else {
+    buf.write_string(
+      "| Invoice ID | Currency | Status | Stated (cents) | Verified Details (cents) | Variance (Stated - Details) | Uncontested Ref | Duplicates | Conflicts |\n",
+    )
+    buf.write_string("|---|---|---|---:|---:|---:|---:|---:|---:|\n")
+    for inv in report.invoices {
+      let stated_str = match inv.stated_total_cents {
+        Some(v) => v.to_string()
+        None => "MISSING"
+      }
+      let det_str = match inv.detail_sum_cents {
+        Some(v) => v.to_string()
+        None => "BLOCKED"
+      }
+      let uncont_str = match inv.uncontested_sum_cents {
+        Some(v) => v.to_string()
+        None => "N/A"
+      }
+      buf.write_string("| `")
+      buf.write_string(inv.invoice_id)
+      buf.write_string("` | ")
+      buf.write_string(if inv.currency == "" { "-" } else { inv.currency })
+      buf.write_string(" | ")
+      buf.write_string(inv.status.label())
+      buf.write_string(" | ")
+      buf.write_string(stated_str)
+      buf.write_string(" | ")
+      buf.write_string(det_str)
+      buf.write_string(" | ")
+      buf.write_string(format_opt_cents_signed(inv.variance_cents))
+      buf.write_string(" | ")
+      buf.write_string(uncont_str)
+      buf.write_string(" | ")
+      buf.write_string(inv.exact_duplicates.length().to_string())
+      buf.write_string(" | ")
+      buf.write_string(inv.conflict_groups.length().to_string())
+      buf.write_string(" |\n")
+    }
+    buf.write_string("\n")
+    for inv in report.invoices {
+      if inv.exact_duplicates.length() > 0 ||
+        inv.conflict_groups.length() > 0 ||
+        inv.issues.length() > 0 {
+        buf.write_string("### Invoice `")
+        buf.write_string(inv.invoice_id)
+        buf.write_string("` Audit Notes\n")
+        for d in inv.exact_duplicates {
+          buf.write_string("- **Exact duplicate** key=`")
+          buf.write_string(d.line_key)
+          buf.write_string("` kept_row=")
+          buf.write_string(d.kept_source_row.to_string())
+          buf.write_string(" dropped_rows=")
+          buf.write_string(format_rows_list(d.dropped_source_rows))
+          buf.write_string(" amount=")
+          buf.write_string(d.amount_cents.to_string())
+          buf.write_string(" cents\n")
+        }
+        for cg in inv.conflict_groups {
+          buf.write_string("- **Quarantined conflict** key=`")
+          buf.write_string(cg.line_key)
+          buf.write_string("` (")
+          buf.write_string(cg.rows.length().to_string())
+          buf.write_string(" rows): ")
+          buf.write_string(cg.reason)
+          buf.write_string("\n")
+        }
+        for iss in inv.issues {
+          buf.write_string("- **[")
+          buf.write_string(iss.code.label())
+          buf.write_string("]** rows=")
+          buf.write_string(format_rows_list(iss.source_rows))
+          buf.write_string(": ")
+          buf.write_string(iss.detail)
+          buf.write_string("\n")
+        }
+        buf.write_string("\n")
+      }
+    }
+  }
+
+  if report.global_issues.length() > 0 {
+    buf.write_string("## 3. Global Input Issues\n\n")
+    for gi in report.global_issues {
+      buf.write_string("- **[")
+      buf.write_string(gi.code.label())
+      buf.write_string("]** rows=")
+      buf.write_string(format_rows_list(gi.source_rows))
+      buf.write_string(": ")
+      buf.write_string(gi.detail)
+      buf.write_string("\n")
+    }
+  }
+  buf.to_string()
+}
+
+///|
+/// Render a deterministic machine-readable JSON audit report.
+pub fn render_json_report(report : FullAuditReport) -> String {
+  let buf = StringBuilder()
+  buf.write_string("{\"shipments\":[")
+  let mut si = 0
+  for s in report.shipments {
+    if si > 0 {
+      buf.write_char(',')
+    }
+    buf.write_string("{\"shipment_id\":")
+    buf.write_string(json_escape(s.shipment_id))
+    buf.write_string(",\"status\":")
+    buf.write_string(json_escape(s.status.label()))
+    buf.write_string(",\"chargeable_mg\":")
+    buf.write_string(format_opt_int64_json(s.chargeable_mg))
+    buf.write_string(",\"per_piece_total_mg\":")
+    buf.write_string(format_opt_int64_json(s.per_piece_total_mg))
+    buf.write_string(",\"consolidated_chargeable_mg\":")
+    buf.write_string(format_opt_int64_json(s.consolidated_chargeable_mg))
+    buf.write_string(",\"consolidation_gap_mg\":")
+    buf.write_string(format_opt_int64_json(s.consolidation_gap_mg))
+    buf.write_string(",\"issue_count\":")
+    buf.write_string(s.issues.length().to_string())
+    buf.write_char('}')
+    si += 1
+  }
+  buf.write_string("],\"invoices\":[")
+  let mut ii = 0
+  for inv in report.invoices {
+    if ii > 0 {
+      buf.write_char(',')
+    }
+    buf.write_string("{\"invoice_id\":")
+    buf.write_string(json_escape(inv.invoice_id))
+    buf.write_string(",\"currency\":")
+    buf.write_string(json_escape(inv.currency))
+    buf.write_string(",\"status\":")
+    buf.write_string(json_escape(inv.status.label()))
+    buf.write_string(",\"stated_total_cents\":")
+    buf.write_string(format_opt_int64_json(inv.stated_total_cents))
+    buf.write_string(",\"detail_sum_cents\":")
+    buf.write_string(format_opt_int64_json(inv.detail_sum_cents))
+    buf.write_string(",\"variance_cents\":")
+    buf.write_string(format_opt_int64_json(inv.variance_cents))
+    buf.write_string(",\"uncontested_sum_cents\":")
+    buf.write_string(format_opt_int64_json(inv.uncontested_sum_cents))
+    buf.write_string(",\"exact_duplicate_count\":")
+    buf.write_string(inv.exact_duplicates.length().to_string())
+    buf.write_string(",\"conflict_group_count\":")
+    buf.write_string(inv.conflict_groups.length().to_string())
+    buf.write_string(",\"issue_count\":")
+    buf.write_string(inv.issues.length().to_string())
+    buf.write_char('}')
+    ii += 1
+  }
+  buf.write_string("],\"global_issue_count\":")
+  buf.write_string(report.global_issues.length().to_string())
+  buf.write_char('}')
+  buf.to_string()
+}
