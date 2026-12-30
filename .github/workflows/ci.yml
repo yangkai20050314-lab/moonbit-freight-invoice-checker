@@ -1,0 +1,130 @@
+name: MoonBit CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Check, Build, Test & Package (Ubuntu)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js for JS target & JSON verification
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install official MoonBit toolchain
+        run: |
+          curl -fsSL --retry 3 https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Verify toolchain version (moonc >= 1.0.0-rc3)
+        run: |
+          moon version --all
+          moonc_ver="$(moonc -v)"
+          echo "Detected moonc: ${moonc_ver}"
+          node -e '
+            const ver = process.argv[1];
+            const m = ver.match(/v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/);
+            if (!m) {
+              console.error("Unrecognized moonc version:", ver);
+              process.exit(1);
+            }
+            const major = Number(m[1]);
+            const minor = Number(m[2]);
+            const patch = Number(m[3]);
+            const pre = m[4];
+            let ok = false;
+            if (major > 1 || (major === 1 && minor > 0) || (major === 1 && minor === 0 && patch > 0)) {
+              ok = true;
+            } else if (major === 1 && minor === 0 && patch === 0) {
+              if (!pre) {
+                ok = true;
+              } else {
+                const rc = pre.match(/^rc\.?(\d+)(?:\.\d+)*$/i);
+                ok = rc !== null && Number(rc[1]) >= 3;
+              }
+            }
+            if (!ok) {
+              console.error("moonc version is below required 1.0.0-rc3:", ver);
+              process.exit(1);
+            }
+            console.log("Verified moonc >= 1.0.0-rc3:", ver);
+          ' "${moonc_ver}"
+
+      - name: Format check
+        run: moon fmt --check
+
+      - name: Type-check all targets (deny warnings)
+        run: |
+          moon check --deny-warn --target wasm-gc
+          moon check --deny-warn --target js
+          moon check --deny-warn --target wasm
+          moon check --deny-warn --target native
+
+      - name: Verify generated .mbti snapshots are up to date
+        run: |
+          moon info
+          git diff --ignore-cr-at-eol --exit-code -- src/pkg.generated.mbti src/cmd/main/pkg.generated.mbti
+
+      - name: Build artifacts (wasm-gc, js, wasm)
+        run: |
+          moon build --target wasm-gc
+          moon build --target js
+          moon build --target wasm
+
+      - name: Run full test suite (wasm-gc, js, wasm)
+        run: |
+          moon test --target wasm-gc
+          moon test --target js
+          moon test --target wasm
+
+      - name: Run offline 7-scenario CLI demo & verify JSON summary
+        run: |
+          for target in wasm-gc js; do
+            echo "=== CLI demo (${target}) ==="
+            out="$(moon run --target "${target}" src/cmd/main)"
+            printf '%s\n' "${out}"
+            node -e '
+              const text = process.argv[1];
+              const marker = "--- JSON SUMMARY ---";
+              const idx = text.indexOf(marker);
+              if (idx === -1) {
+                console.error("Missing JSON SUMMARY marker");
+                process.exit(1);
+              }
+              const payload = text.slice(idx + marker.length).trim();
+              const data = JSON.parse(payload);
+              if (data.global_issue_count !== 0) process.exit(1);
+              if (data.shipments.length !== 3 || data.invoices.length !== 5) process.exit(1);
+              const s001 = data.shipments.find((s) => s.shipment_id === "001");
+              const i001 = data.invoices.find((i) => i.invoice_id === "001");
+              const iconf = data.invoices.find((i) => i.invoice_id === "INV-CONFLICT");
+              const idup = data.invoices.find((i) => i.invoice_id === "INV-DUP");
+              const imix = data.invoices.find((i) => i.invoice_id === "INV-MIXED-FX");
+              if (!s001 || s001.chargeable_mg !== 20500000 || s001.consolidation_gap_mg !== 6500000) process.exit(1);
+              if (!i001 || i001.status !== "VARIANCE_FOUND" || i001.variance_cents !== 7) process.exit(1);
+              if (!iconf || iconf.status !== "BLOCKED" || iconf.detail_sum_cents !== null || iconf.uncontested_sum_cents !== 11500) process.exit(1);
+              if (!idup || idup.status !== "MATCHED" || idup.exact_duplicate_count !== 1) process.exit(1);
+              if (!imix || imix.status !== "BLOCKED" || imix.detail_sum_cents !== null) process.exit(1);
+              console.log("CLI JSON summary assertions passed.");
+            ' "${out}"
+          done
+
+      - name: Generate docs & verify mooncakes.io package archive
+        run: |
+          moon doc
+          moon package --list
