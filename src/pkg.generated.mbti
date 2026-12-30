@@ -24,6 +24,8 @@ pub fn parse_charge_lines_csv(String) -> Array[ChargeLineInput]
 
 pub fn parse_csv_rows(String) -> Array[(Int32, Array[String])]
 
+pub fn parse_csv_rows_checked(String) -> Array[(Int32, Array[String], String?)]
+
 pub fn parse_decimal_scaled(String, Int32, Bool) -> Int64?
 
 pub fn parse_exact_int64(String, Bool) -> Int64?
@@ -150,6 +152,7 @@ pub(all) enum IssueCode {
   MissingAmount
   InvalidAmount
   MissingInvoiceHeader
+  MissingChargeLines
   DuplicateInvoiceHeaderConflict
   LineKeyConflict
   ArithmeticOverflow
