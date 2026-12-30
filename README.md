@@ -1,5 +1,8 @@
 # moonbit-freight-invoice-checker
 
+[![MoonBit CI](https://github.com/yangkai20050314-lab/moonbit-freight-invoice-checker/actions/workflows/ci.yml/badge.svg)](https://github.com/yangkai20050314-lab/moonbit-freight-invoice-checker/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+
 **货运发票计费重量与费用核对工具（纯 MoonBit 确定性库 + 离线 CLI）**
 
 Deterministic **post-billing freight invoice audit library and offline CLI** written in pure MoonBit (zero external dependencies). Given structured parcel dimensions/actual weights, contract rating rules, invoice headers, and carrier charge lines, it produces traceable per-piece vs. consolidated chargeable weight audits, exact integer-cent invoice reconciliation, permutation-invariant duplicate/conflict quarantine, and fail-closed validation reports (Markdown & JSON).
@@ -26,6 +29,10 @@ Before building this package, we audited the `mooncakes.io` registry (`5,057` mo
 ## Core Architecture
 
 ```text
+.github/
+  workflows/
+    ci.yml                        # GitHub Actions CI: moonc >= 1.0.0-rc3 guard, check, build, test, CLI, package
+.moonignore                       # Excludes CI/build files from mooncakes.io package archive
 moon.mod                          # MoonBit v1.0 module manifest (Apache-2.0, zero external deps)
 LICENSE                           # Apache License 2.0
 examples/
@@ -33,7 +40,7 @@ examples/
   invoices.csv                    # Synthetic invoice headers (leading zeros, variance, edge cases)
   charges.csv                     # Synthetic charge lines (rebates, duplicates, conflicts, mixed FX)
 scripts/
-  verify.ps1                      # Reproducible multi-target check/test/CLI runner
+  verify.ps1                      # Reproducible multi-target check/build/test/CLI/package runner
 src/
   moon.pkg                        # Library package manifest
   types.mbt                       # Fixed-point domain types, issue codes, and verdict structures
@@ -57,17 +64,45 @@ src/
 
 Requires MoonBit toolchain (`moon >= 0.1.20261218`, `moonc >= v1.0.0-rc3`).
 
-```bash
-# Type-check across wasm-gc and JavaScript targets
-moon check --target wasm-gc
-moon check --target js
+### Install as a Library (mooncakes.io)
 
-# Run full unit + integration test suite across both targets
+```bash
+moon add yangkai20050314-lab/freight_invoice_checker
+```
+
+Package documentation URL (once published on mooncakes.io): `https://mooncakes.io/docs/yangkai20050314-lab/freight_invoice_checker`
+
+### Local Check, Build, Test & Package
+
+```bash
+# Verify toolchain version (moonc >= v1.0.0-rc3)
+moon version --all
+moonc -v
+
+# Format & type-check across targets (deny warnings)
+moon fmt --check
+moon check --deny-warn --target wasm-gc
+moon check --deny-warn --target js
+moon check --deny-warn --target wasm
+moon check --deny-warn --target native
+
+# Build artifacts across wasm-gc, js, and wasm targets
+moon build --target wasm-gc
+moon build --target js
+moon build --target wasm
+
+# Run full unit + integration test suite across targets
 moon test --target wasm-gc
 moon test --target js
+moon test --target wasm
 
-# Run offline 7-scenario CLI demonstration
-moon run src/cmd/main
+# Run offline 7-scenario CLI demonstration (wasm-gc & js)
+moon run --target wasm-gc src/cmd/main
+moon run --target js src/cmd/main
+
+# Generate docs & verify mooncakes.io package archive
+moon doc
+moon package --list
 ```
 
 On Windows PowerShell (also supports portable `$env:MOON_HOME`):
