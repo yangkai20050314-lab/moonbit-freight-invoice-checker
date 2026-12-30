@@ -1,18 +1,38 @@
 ///|
+fn hex_nibble(v : Int32) -> Char {
+  if v < 10 {
+    Int32::unsafe_to_char(48 + v)
+  } else {
+    Int32::unsafe_to_char(87 + v)
+  }
+}
+
+///|
+/// RFC 8259 compliant JSON string escaping covering quotes, backslashes,
+/// and all ASCII control characters U+0000 through U+001F.
 fn json_escape(s : String) -> String {
   let buf = StringBuilder()
   buf.write_char('"')
   for c in s.to_array() {
+    let code = c.to_int()
     if c == '"' {
       buf.write_string("\\\"")
     } else if c == '\\' {
       buf.write_string("\\\\")
-    } else if c == '\n' {
+    } else if code == 0x08 {
+      buf.write_string("\\b")
+    } else if code == 0x0C {
+      buf.write_string("\\f")
+    } else if code == 0x0A {
       buf.write_string("\\n")
-    } else if c == '\r' {
+    } else if code == 0x0D {
       buf.write_string("\\r")
-    } else if c == '\t' {
+    } else if code == 0x09 {
       buf.write_string("\\t")
+    } else if code >= 0 && code < 0x20 {
+      buf.write_string("\\u00")
+      buf.write_char(hex_nibble(code / 16))
+      buf.write_char(hex_nibble(code % 16))
     } else {
       buf.write_char(c)
     }
