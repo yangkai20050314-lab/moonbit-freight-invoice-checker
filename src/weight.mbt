@@ -590,13 +590,15 @@ pub fn audit_shipments(
 }
 
 ///|
-/// Format micro-weight (1 kg = 1_000_000) as a clean decimal string without trailing noise.
-/// Example: 12_000_000L => "12", 8_500_000L => "8.5", 1_600_000L => "1.6", 8_010_000L => "8.01".
+/// Format micro-weight (1 kg = 1_000_000) as a clean decimal string without trailing noise
+/// or Int64 minimum overflow.
+/// Example: 12_000_000L => "12", 8_500_000L => "8.5", MIN_INT64 => "-9223372036854.775808".
 pub fn format_mg_as_kg(mg : Int64) -> String {
   let neg = mg < 0L
-  let abs_val = if neg { -mg } else { mg }
-  let whole = abs_val / 1_000_000L
-  let frac = abs_val % 1_000_000L
+  let q = mg / 1_000_000L
+  let r = mg % 1_000_000L
+  let whole = if q < 0L { -q } else { q }
+  let frac = if r < 0L { -r } else { r }
   let sign = if neg { "-" } else { "" }
   if frac == 0L {
     return sign + whole.to_string()

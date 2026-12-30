@@ -662,12 +662,14 @@ pub fn audit_all(
 }
 
 ///|
-/// Format exact integer cents as decimal major units (e.g. 13000L => "130.00", -500L => "-5.00", 7L => "0.07").
+/// Format exact integer cents as decimal major units across the entire Int64 range
+/// including MIN_INT64 (-9223372036854775808L => "-92233720368547758.08").
 pub fn format_cents(cents : Int64) -> String {
   let neg = cents < 0L
-  let abs_val = if neg { -cents } else { cents }
-  let major = abs_val / 100L
-  let minor = abs_val % 100L
+  let q = cents / 100L
+  let r = cents % 100L
+  let major = if q < 0L { -q } else { q }
+  let minor = if r < 0L { -r } else { r }
   let sign = if neg { "-" } else { "" }
   let minor_str = if minor < 10L {
     "0" + minor.to_string()
