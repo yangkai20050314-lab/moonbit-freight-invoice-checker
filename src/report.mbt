@@ -294,3 +294,169 @@ pub fn render_json_report(report : FullAuditReport) -> String {
   buf.write_char('}')
   buf.to_string()
 }
+
+///|
+fn format_opt_cents_plain(v : Int64?, fallback : String) -> String {
+  match v {
+    Some(x) => x.to_string()
+    None => fallback
+  }
+}
+
+///|
+fn format_opt_cents_signed_or(v : Int64?, fallback : String) -> String {
+  match v {
+    Some(x) => {
+      let prefix = if x > 0L { "+" } else { "" }
+      prefix + x.to_string() + " (" + prefix + format_cents(x) + ")"
+    }
+    None => fallback
+  }
+}
+
+///|
+/// Render a deterministic Markdown table for 4-quantity (A/B/C/P) settlement classification,
+/// clearly separating Layer-1 invoice sum gaps (C - B) from Layer-2 payment gaps (P - A).
+pub fn render_settlement_markdown_report(
+  report : FullSettlementAuditReport,
+) -> String {
+  let buf = StringBuilder()
+  buf.write_string(
+    "## Contract Expected vs. Invoice vs. Settled Payment Audit (A/B/C/P)\n\n",
+  )
+  if report.settlements.length() == 0 {
+    buf.write_string("_No settlement records supplied._\n\n")
+  } else {
+    buf.write_string(
+      "| Invoice ID | Shipment | Currency | Classification | Expected A (cents) | Details B (cents) | Stated C (cents) | Settled P (cents) | Invoice Gap C-B | Payment Gap P-A |\n",
+    )
+    buf.write_string("|---|---|---|---|---:|---:|---:|---:|---:|---:|\n")
+    for st in report.settlements {
+      let p_fallback = if st.classification == SettlementBlocked {
+        "BLOCKED"
+      } else {
+        "UNSETTLED"
+      }
+      let pay_gap_fallback = if st.classification == SettlementBlocked {
+        "BLOCKED"
+      } else {
+        "PENDING_RECEIPT"
+      }
+      buf.write_string("| `")
+      buf.write_string(st.invoice_id)
+      buf.write_string("` | `")
+      buf.write_string(st.shipment_id)
+      buf.write_string("` | ")
+      buf.write_string(if st.currency == "" { "-" } else { st.currency })
+      buf.write_string(" | ")
+      buf.write_string(st.classification.label())
+      buf.write_string(" | ")
+      buf.write_string(format_opt_cents_plain(st.expected_total_cents, "N/A"))
+      buf.write_string(" | ")
+      buf.write_string(format_opt_cents_plain(st.detail_sum_cents, "BLOCKED"))
+      buf.write_string(" | ")
+      buf.write_string(format_opt_cents_plain(st.stated_total_cents, "MISSING"))
+      buf.write_string(" | ")
+      buf.write_string(
+        format_opt_cents_plain(st.settled_paid_cents, p_fallback),
+      )
+      buf.write_string(" | ")
+      buf.write_string(
+        format_opt_cents_signed_or(st.invoice_gap_cents, "BLOCKED"),
+      )
+      buf.write_string(" | ")
+      buf.write_string(
+        format_opt_cents_signed_or(st.payment_gap_cents, pay_gap_fallback),
+      )
+      buf.write_string(" |\n")
+    }
+    buf.write_string("\n")
+    for st in report.settlements {
+      if st.issues.length() > 0 ||
+        st.duplicate_receipts.length() > 0 ||
+        st.receipt_conflicts.length() > 0 {
+        buf.write_string("### Settlement `")
+        buf.write_string(st.invoice_id)
+        buf.write_string("` Notes\n")
+        for dr in st.duplicate_receipts {
+          buf.write_string("- **Exact duplicate receipt** id=`")
+          buf.write_string(dr.receipt_id)
+          buf.write_string("` kept_row=")
+          buf.write_string(dr.kept_source_row.to_string())
+          buf.write_string(" dropped_rows=")
+          buf.write_string(format_rows_list(dr.dropped_source_rows))
+          buf.write_string("\n")
+        }
+        for rc in st.receipt_conflicts {
+          buf.write_string("- **Quarantined receipt conflict** id=`")
+          buf.write_string(rc.receipt_id)
+          buf.write_string("`: ")
+          buf.write_string(rc.reason)
+          buf.write_string("\n")
+        }
+        for iss in st.issues {
+          buf.write_string("- **[")
+          buf.write_string(iss.code.label())
+          buf.write_string("]** rows=")
+          buf.write_string(format_rows_list(iss.source_rows))
+          buf.write_string(": ")
+          buf.write_string(iss.detail)
+          buf.write_string("\n")
+        }
+        buf.write_string("\n")
+      }
+    }
+  }
+  buf.to_string()
+}
+
+///|
+/// Render deterministic machine-readable JSON for 4-quantity (A/B/C/P) settlement reconciliation.
+pub fn render_settlement_json_report(
+  report : FullSettlementAuditReport,
+) -> String {
+  let buf = StringBuilder()
+  buf.write_string("{\"settlements\":[")
+  let mut i = 0
+  for st in report.settlements {
+    if i > 0 {
+      buf.write_char(',')
+    }
+    buf.write_string("{\"invoice_id\":")
+    buf.write_string(json_escape(st.invoice_id))
+    buf.write_string(",\"shipment_id\":")
+    buf.write_string(json_escape(st.shipment_id))
+    buf.write_string(",\"currency\":")
+    buf.write_string(json_escape(st.currency))
+    buf.write_string(",\"classification\":")
+    buf.write_string(json_escape(st.classification.label()))
+    buf.write_string(",\"chargeable_mg\":")
+    buf.write_string(format_opt_int64_json(st.chargeable_mg))
+    buf.write_string(",\"expected_total_cents\":")
+    buf.write_string(format_opt_int64_json(st.expected_total_cents))
+    buf.write_string(",\"detail_sum_cents\":")
+    buf.write_string(format_opt_int64_json(st.detail_sum_cents))
+    buf.write_string(",\"stated_total_cents\":")
+    buf.write_string(format_opt_int64_json(st.stated_total_cents))
+    buf.write_string(",\"settled_paid_cents\":")
+    buf.write_string(format_opt_int64_json(st.settled_paid_cents))
+    buf.write_string(",\"invoice_gap_cents\":")
+    buf.write_string(format_opt_int64_json(st.invoice_gap_cents))
+    buf.write_string(",\"payment_gap_cents\":")
+    buf.write_string(format_opt_int64_json(st.payment_gap_cents))
+    buf.write_string(",\"billed_vs_expected_cents\":")
+    buf.write_string(format_opt_int64_json(st.billed_vs_expected_cents))
+    buf.write_string(",\"settled_receipt_count\":")
+    buf.write_string(st.settled_receipt_count.to_string())
+    buf.write_string(",\"pending_receipt_count\":")
+    buf.write_string(st.pending_receipt_count.to_string())
+    buf.write_string(",\"issue_count\":")
+    buf.write_string(st.issues.length().to_string())
+    buf.write_char('}')
+    i += 1
+  }
+  buf.write_string("],\"global_issue_count\":")
+  buf.write_string(report.global_issues.length().to_string())
+  buf.write_char('}')
+  buf.to_string()
+}

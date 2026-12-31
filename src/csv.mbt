@@ -386,3 +386,125 @@ pub fn parse_charge_lines_csv(content : String) -> Array[ChargeLineInput] {
   }
   out
 }
+
+///|
+/// Parse contract pricing CSV with header:
+/// `shipment_id,currency,rate_per_unit_cents,fuel_bps,fixed_surcharge_cents,fixed_discount_cents`
+/// Preserves leading zeros on `shipment_id` and fails closed on missing, invalid, or malformed CSV rows.
+pub fn parse_contract_pricings_csv(
+  content : String,
+) -> Array[ContractPricingInput] {
+  let rows = parse_csv_rows_checked(content)
+  let out : Array[ContractPricingInput] = []
+  let mut first = true
+  for item in rows {
+    let (line_no, fields, row_err) = item
+    if first {
+      first = false
+      if row_err == None &&
+        normalize_token(field_at(fields, 0)) == "shipment_id" {
+        continue
+      }
+    }
+    let raw_rate = trim_exact(field_at(fields, 2))
+    match row_err {
+      Some(err) =>
+        out.push({
+          source_row: line_no,
+          shipment_id: trim_exact(field_at(fields, 0)),
+          currency: trim_exact(field_at(fields, 1)),
+          rate_per_unit_cents: None,
+          fuel_bps: None,
+          fixed_surcharge_cents: None,
+          fixed_discount_cents: None,
+          raw_rate: "[MALFORMED_CSV: " + err + "] " + raw_rate,
+        })
+      None =>
+        out.push({
+          source_row: line_no,
+          shipment_id: trim_exact(field_at(fields, 0)),
+          currency: trim_exact(field_at(fields, 1)),
+          rate_per_unit_cents: parse_exact_int64(raw_rate, false),
+          fuel_bps: parse_exact_int64(trim_exact(field_at(fields, 3)), false),
+          fixed_surcharge_cents: parse_exact_int64(
+            trim_exact(field_at(fields, 4)),
+            false,
+          ),
+          fixed_discount_cents: parse_exact_int64(
+            trim_exact(field_at(fields, 5)),
+            false,
+          ),
+          raw_rate,
+        })
+    }
+  }
+  out
+}
+
+///|
+fn parse_settlement_status(raw : String) -> Bool? {
+  let tok = normalize_token(raw)
+  if tok == "settled" ||
+    tok == "paid" ||
+    tok == "true" ||
+    tok == "yes" ||
+    tok == "1" {
+    Some(true)
+  } else if tok == "pending" ||
+    tok == "unsettled" ||
+    tok == "false" ||
+    tok == "no" ||
+    tok == "0" {
+    Some(false)
+  } else {
+    None
+  }
+}
+
+///|
+/// Parse payment receipts CSV with header:
+/// `invoice_id,receipt_id,currency,net_paid_cents,settlement_status`
+/// Preserves leading zeros on IDs and fails closed on missing, invalid, or malformed CSV rows.
+pub fn parse_payment_receipts_csv(
+  content : String,
+) -> Array[PaymentReceiptInput] {
+  let rows = parse_csv_rows_checked(content)
+  let out : Array[PaymentReceiptInput] = []
+  let mut first = true
+  for item in rows {
+    let (line_no, fields, row_err) = item
+    if first {
+      first = false
+      if row_err == None && normalize_token(field_at(fields, 0)) == "invoice_id" {
+        continue
+      }
+    }
+    let raw_amount = trim_exact(field_at(fields, 3))
+    let raw_status = trim_exact(field_at(fields, 4))
+    match row_err {
+      Some(err) =>
+        out.push({
+          source_row: line_no,
+          invoice_id: trim_exact(field_at(fields, 0)),
+          receipt_id: trim_exact(field_at(fields, 1)),
+          currency: trim_exact(field_at(fields, 2)),
+          net_paid_cents: None,
+          settled_status: None,
+          raw_amount: "[MALFORMED_CSV: " + err + "] " + raw_amount,
+          raw_status,
+        })
+      None =>
+        out.push({
+          source_row: line_no,
+          invoice_id: trim_exact(field_at(fields, 0)),
+          receipt_id: trim_exact(field_at(fields, 1)),
+          currency: trim_exact(field_at(fields, 2)),
+          net_paid_cents: parse_exact_int64(raw_amount, true),
+          settled_status: parse_settlement_status(raw_status),
+          raw_amount,
+          raw_status,
+        })
+    }
+  }
+  out
+}

@@ -59,6 +59,14 @@ pub(all) enum IssueCode {
   DuplicateInvoiceHeaderConflict
   LineKeyConflict
   ArithmeticOverflow
+  MissingShipmentLink
+  MissingContractPricing
+  DuplicateContractPricingConflict
+  InvalidContractRate
+  NonExactContractAmount
+  MissingReceiptId
+  InvalidSettlementStatus
+  ReceiptConflict
 }
 
 ///|
@@ -250,6 +258,143 @@ pub(all) struct FullAuditReport {
 }
 
 ///|
+/// Contract pricing rule for computing authoritative expected amount `A`
+/// independently from carrier invoice numbers.
+/// - `rate_per_unit_cents`: integer cents per 1 weight unit (kg or lb), >= 0.
+/// - `fuel_bps`: optional percentage fuel surcharge in basis points (10% = 1000), >= 0.
+/// - `fixed_surcharge_cents`: contract-agreed fixed surcharge per shipment in cents, >= 0.
+/// - `fixed_discount_cents`: contract-agreed rebate/discount per shipment in cents, >= 0.
+#derive(Eq, Debug)
+pub(all) struct ContractPricingInput {
+  source_row : Int32
+  shipment_id : String
+  currency : String
+  rate_per_unit_cents : Int64?
+  fuel_bps : Int64?
+  fixed_surcharge_cents : Int64?
+  fixed_discount_cents : Int64?
+  raw_rate : String
+}
+
+///|
+/// Payment / settlement receipt input for determining confirmed net paid `P`.
+/// Only receipts with `settled_status == Some(true)` contribute to confirmed `P`.
+#derive(Eq, Debug)
+pub(all) struct PaymentReceiptInput {
+  source_row : Int32
+  invoice_id : String
+  receipt_id : String
+  currency : String
+  net_paid_cents : Int64?
+  settled_status : Bool?
+  raw_amount : String
+  raw_status : String
+}
+
+///|
+/// Accepted (post-deduplication) settled payment receipt retained in confirmed `P`.
+#derive(Eq, Debug)
+pub(all) struct AcceptedReceipt {
+  source_row : Int32
+  invoice_id : String
+  receipt_id : String
+  currency : String
+  net_paid_cents : Int64
+  duplicate_count : Int32
+}
+
+///|
+/// Exact duplicate receipt import record (counted once; dropped rows preserved).
+#derive(Eq, Debug)
+pub(all) struct DuplicateReceiptRecord {
+  invoice_id : String
+  receipt_id : String
+  currency : String
+  net_paid_cents : Int64
+  is_settled : Bool
+  kept_source_row : Int32
+  dropped_source_rows : Array[Int32]
+}
+
+///|
+/// Conflicting receipts sharing the same (invoice_id, receipt_id) with inconsistent fields.
+#derive(Eq, Debug)
+pub(all) struct ReceiptConflictGroup {
+  invoice_id : String
+  receipt_id : String
+  rows : Array[PaymentReceiptInput]
+  reason : String
+}
+
+///|
+/// Two-layer audit classification separating:
+/// - Layer 1 (invoice internal arithmetic): `invoice_gap_cents = C - B` (stated - detail sum)
+/// - Layer 2 (confirmed payment vs contract): `payment_gap_cents = P - A` (settled paid - expected)
+/// When both gaps are non-zero, both are reported separately and NEVER summed together.
+#derive(Eq, Debug)
+pub(all) enum SettlementClassification {
+  SettlementMatched
+  CarrierOvercharge
+  CarrierUndercharge
+  DetailSumMismatch
+  DetailSumMismatchAndOvercharge
+  DetailSumMismatchAndUndercharge
+  UnsettledMatched
+  UnsettledOverbill
+  UnsettledUnderbill
+  DetailSumMismatchAndUnsettledOverbill
+  SettlementBlocked
+}
+
+///|
+/// Full 4-quantity (A/B/C/P) settlement reconciliation verdict for one invoice.
+#derive(Eq, Debug)
+pub(all) struct InvoiceSettlementReport {
+  invoice_id : String
+  shipment_id : String
+  currency : String
+  classification : SettlementClassification
+  /// Authoritative shipment chargeable weight (mg) used to compute `A`.
+  chargeable_mg : Int64?
+  /// Breakdown of `A`: base freight + percentage fuel + fixed surcharge - fixed discount.
+  expected_base_freight_cents : Int64?
+  expected_fuel_pct_cents : Int64?
+  expected_fixed_surcharge_cents : Int64?
+  expected_fixed_discount_cents : Int64?
+  /// A: Contract expected total (cents).
+  expected_total_cents : Int64?
+  /// B: Verified invoice detail line sum (cents).
+  detail_sum_cents : Int64?
+  /// C: Invoice header stated total (cents).
+  stated_total_cents : Int64?
+  /// P: Confirmed settled net paid across receipts (cents); None when no settled receipt exists.
+  settled_paid_cents : Int64?
+  /// Layer 1 gap: C - B (non-zero => detail sum mismatch).
+  invoice_gap_cents : Int64?
+  /// Layer 2 gap: P - A (positive with C==B => carrier overcharge; None if P missing or Blocked).
+  payment_gap_cents : Int64?
+  /// Informational billed gap: C - A (used when P is absent to flag unsettled overbill).
+  billed_vs_expected_cents : Int64?
+  settled_receipt_count : Int32
+  pending_receipt_count : Int32
+  accepted_receipts : Array[AcceptedReceipt]
+  duplicate_receipts : Array[DuplicateReceiptRecord]
+  receipt_conflicts : Array[ReceiptConflictGroup]
+  issues : Array[AuditIssue]
+}
+
+///|
+/// End-to-end audit report combining shipment weight audit, invoice reconciliation,
+/// and 4-quantity (A/B/C/P) contract-vs-settlement classification.
+#derive(Eq, Debug)
+pub(all) struct FullSettlementAuditReport {
+  shipments : Array[ShipmentWeightReport]
+  invoices : Array[InvoiceAuditReport]
+  settlements : Array[InvoiceSettlementReport]
+  global_issues : Array[AuditIssue]
+}
+
+///|
 pub fn LengthUnit::label(self : LengthUnit) -> String {
   match self {
     Cm => "cm"
@@ -307,5 +452,33 @@ pub fn IssueCode::label(self : IssueCode) -> String {
     DuplicateInvoiceHeaderConflict => "DUPLICATE_INVOICE_HEADER_CONFLICT"
     LineKeyConflict => "LINE_KEY_CONFLICT"
     ArithmeticOverflow => "ARITHMETIC_OVERFLOW"
+    MissingShipmentLink => "MISSING_SHIPMENT_LINK"
+    MissingContractPricing => "MISSING_CONTRACT_PRICING"
+    DuplicateContractPricingConflict => "DUPLICATE_CONTRACT_PRICING_CONFLICT"
+    InvalidContractRate => "INVALID_CONTRACT_RATE"
+    NonExactContractAmount => "NON_EXACT_CONTRACT_AMOUNT"
+    MissingReceiptId => "MISSING_RECEIPT_ID"
+    InvalidSettlementStatus => "INVALID_SETTLEMENT_STATUS"
+    ReceiptConflict => "RECEIPT_CONFLICT"
+  }
+}
+
+///|
+pub fn SettlementClassification::label(
+  self : SettlementClassification,
+) -> String {
+  match self {
+    SettlementMatched => "MATCHED"
+    CarrierOvercharge => "CARRIER_OVERCHARGE"
+    CarrierUndercharge => "CARRIER_UNDERCHARGE"
+    DetailSumMismatch => "DETAIL_SUM_MISMATCH"
+    DetailSumMismatchAndOvercharge => "DETAIL_SUM_MISMATCH_AND_OVERCHARGE"
+    DetailSumMismatchAndUndercharge => "DETAIL_SUM_MISMATCH_AND_UNDERCHARGE"
+    UnsettledMatched => "UNSETTLED_MATCHED"
+    UnsettledOverbill => "UNSETTLED_OVERBILL"
+    UnsettledUnderbill => "UNSETTLED_UNDERBILL"
+    DetailSumMismatchAndUnsettledOverbill =>
+      "DETAIL_SUM_MISMATCH_AND_UNSETTLED_OVERBILL"
+    SettlementBlocked => "BLOCKED"
   }
 }

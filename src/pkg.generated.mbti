@@ -10,7 +10,11 @@ pub fn audit_all(TariffRule, Array[ParcelInput], Array[InvoiceHeaderInput], Arra
 
 pub fn audit_invoices(Array[InvoiceHeaderInput], Array[ChargeLineInput]) -> (Array[InvoiceAuditReport], Array[AuditIssue])
 
+pub fn audit_settlements(TariffRule, Array[ParcelInput], Array[ContractPricingInput], Array[InvoiceHeaderInput], Array[ChargeLineInput], Array[PaymentReceiptInput]) -> FullSettlementAuditReport
+
 pub fn audit_shipments(TariffRule, Array[ParcelInput]) -> Array[ShipmentWeightReport]
+
+pub fn compute_contract_expected_cents(Int64, ContractPricingInput) -> Result[(Int64, Int64, Int64, Int64, Int64), Array[AuditIssue]]
 
 pub fn default_cm_kg_rule() -> TariffRule
 
@@ -21,6 +25,8 @@ pub fn format_cents(Int64) -> String
 pub fn format_mg_as_kg(Int64) -> String
 
 pub fn parse_charge_lines_csv(String) -> Array[ChargeLineInput]
+
+pub fn parse_contract_pricings_csv(String) -> Array[ContractPricingInput]
 
 pub fn parse_csv_rows(String) -> Array[(Int32, Array[String])]
 
@@ -34,9 +40,15 @@ pub fn parse_invoice_headers_csv(String) -> Array[InvoiceHeaderInput]
 
 pub fn parse_parcels_csv(String) -> Array[ParcelInput]
 
+pub fn parse_payment_receipts_csv(String) -> Array[PaymentReceiptInput]
+
 pub fn render_json_report(FullAuditReport) -> String
 
 pub fn render_markdown_report(FullAuditReport) -> String
+
+pub fn render_settlement_json_report(FullSettlementAuditReport) -> String
+
+pub fn render_settlement_markdown_report(FullSettlementAuditReport) -> String
 
 pub fn validate_tariff_rule(TariffRule) -> Array[AuditIssue]
 
@@ -51,6 +63,16 @@ pub(all) struct AcceptedChargeLine {
   charge_type : String
   currency : String
   amount_cents : Int64
+  duplicate_count : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AcceptedReceipt {
+  source_row : Int32
+  invoice_id : String
+  receipt_id : String
+  currency : String
+  net_paid_cents : Int64
   duplicate_count : Int32
 }
 
@@ -90,6 +112,29 @@ pub(all) struct ConflictGroup {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ContractPricingInput {
+  source_row : Int32
+  shipment_id : String
+  currency : String
+  rate_per_unit_cents : Int64?
+  fuel_bps : Int64?
+  fixed_surcharge_cents : Int64?
+  fixed_discount_cents : Int64?
+  raw_rate : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DuplicateReceiptRecord {
+  invoice_id : String
+  receipt_id : String
+  currency : String
+  net_paid_cents : Int64
+  is_settled : Bool
+  kept_source_row : Int32
+  dropped_source_rows : Array[Int32]
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct DuplicateRecord {
   invoice_id : String
   line_key : String
@@ -104,6 +149,14 @@ pub(all) struct DuplicateRecord {
 pub(all) struct FullAuditReport {
   shipments : Array[ShipmentWeightReport]
   invoices : Array[InvoiceAuditReport]
+  global_issues : Array[AuditIssue]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FullSettlementAuditReport {
+  shipments : Array[ShipmentWeightReport]
+  invoices : Array[InvoiceAuditReport]
+  settlements : Array[InvoiceSettlementReport]
   global_issues : Array[AuditIssue]
 }
 
@@ -134,6 +187,32 @@ pub(all) struct InvoiceHeaderInput {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct InvoiceSettlementReport {
+  invoice_id : String
+  shipment_id : String
+  currency : String
+  classification : SettlementClassification
+  chargeable_mg : Int64?
+  expected_base_freight_cents : Int64?
+  expected_fuel_pct_cents : Int64?
+  expected_fixed_surcharge_cents : Int64?
+  expected_fixed_discount_cents : Int64?
+  expected_total_cents : Int64?
+  detail_sum_cents : Int64?
+  stated_total_cents : Int64?
+  settled_paid_cents : Int64?
+  invoice_gap_cents : Int64?
+  payment_gap_cents : Int64?
+  billed_vs_expected_cents : Int64?
+  settled_receipt_count : Int32
+  pending_receipt_count : Int32
+  accepted_receipts : Array[AcceptedReceipt]
+  duplicate_receipts : Array[DuplicateReceiptRecord]
+  receipt_conflicts : Array[ReceiptConflictGroup]
+  issues : Array[AuditIssue]
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum IssueCode {
   InvalidDivisor
   InvalidRoundingStep
@@ -156,6 +235,14 @@ pub(all) enum IssueCode {
   DuplicateInvoiceHeaderConflict
   LineKeyConflict
   ArithmeticOverflow
+  MissingShipmentLink
+  MissingContractPricing
+  DuplicateContractPricingConflict
+  InvalidContractRate
+  NonExactContractAmount
+  MissingReceiptId
+  InvalidSettlementStatus
+  ReceiptConflict
 }
 pub fn IssueCode::label(Self) -> String
 
@@ -180,6 +267,18 @@ pub(all) struct ParcelInput {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct PaymentReceiptInput {
+  source_row : Int32
+  invoice_id : String
+  receipt_id : String
+  currency : String
+  net_paid_cents : Int64?
+  settled_status : Bool?
+  raw_amount : String
+  raw_status : String
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct PieceWeightResult {
   source_row : Int32
   parcel_id : String
@@ -191,6 +290,30 @@ pub(all) struct PieceWeightResult {
   basis : WeightBasis
   chargeable_mg : Int64
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ReceiptConflictGroup {
+  invoice_id : String
+  receipt_id : String
+  rows : Array[PaymentReceiptInput]
+  reason : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SettlementClassification {
+  SettlementMatched
+  CarrierOvercharge
+  CarrierUndercharge
+  DetailSumMismatch
+  DetailSumMismatchAndOvercharge
+  DetailSumMismatchAndUndercharge
+  UnsettledMatched
+  UnsettledOverbill
+  UnsettledUnderbill
+  DetailSumMismatchAndUnsettledOverbill
+  SettlementBlocked
+}
+pub fn SettlementClassification::label(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ShipmentWeightReport {
