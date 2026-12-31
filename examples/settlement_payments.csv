@@ -1,0 +1,4 @@
+invoice_id,receipt_id,currency,net_paid_cents,settlement_status
+INV-OVERCHARGE,PAY-1,USD,13500,settled
+INV-SUM-MISMATCH,PAY-2,USD,13000,settled
+INV-BOTH-GAPS,PAY-3,USD,13500,settled

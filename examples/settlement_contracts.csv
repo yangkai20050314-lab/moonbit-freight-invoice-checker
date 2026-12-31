@@ -1,0 +1,2 @@
+shipment_id,currency,rate_per_unit_cents,fuel_bps,fixed_surcharge_cents,fixed_discount_cents
+SHP-135,USD,1000,0,1500,500

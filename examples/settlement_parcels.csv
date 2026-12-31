@@ -1,0 +1,2 @@
+shipment_id,parcel_id,length,width,height,length_unit,actual_weight,weight_unit
+SHP-135,P1,40,30,50,cm,5,kg

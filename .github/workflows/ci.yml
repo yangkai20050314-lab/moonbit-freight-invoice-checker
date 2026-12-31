@@ -92,7 +92,7 @@ jobs:
           moon test --target js
           moon test --target wasm
 
-      - name: Run offline 7-scenario CLI demo & verify JSON summary
+      - name: Run offline CLI demo & verify JSON summaries (T1-T7 + A/B/C/P settlement)
         run: |
           for target in wasm-gc js; do
             echo "=== CLI demo (${target}) ==="
@@ -100,14 +100,15 @@ jobs:
             printf '%s\n' "${out}"
             node -e '
               const text = process.argv[1];
-              const marker = "--- JSON SUMMARY ---";
-              const idx = text.indexOf(marker);
-              if (idx === -1) {
-                console.error("Missing JSON SUMMARY marker");
+              const m1 = "--- JSON SUMMARY ---";
+              const m2 = "--- SETTLEMENT JSON SUMMARY ---";
+              const idx1 = text.indexOf(m1);
+              const idx2 = text.indexOf(m2);
+              if (idx1 === -1 || idx2 === -1 || idx2 <= idx1) {
+                console.error("Missing JSON summary markers");
                 process.exit(1);
               }
-              const payload = text.slice(idx + marker.length).trim();
-              const data = JSON.parse(payload);
+              const data = JSON.parse(text.slice(idx1 + m1.length, idx2).trim());
               if (data.global_issue_count !== 0) process.exit(1);
               if (data.shipments.length !== 3 || data.invoices.length !== 5) process.exit(1);
               const s001 = data.shipments.find((s) => s.shipment_id === "001");
@@ -120,7 +121,18 @@ jobs:
               if (!iconf || iconf.status !== "BLOCKED" || iconf.detail_sum_cents !== null || iconf.uncontested_sum_cents !== 11500) process.exit(1);
               if (!idup || idup.status !== "MATCHED" || idup.exact_duplicate_count !== 1) process.exit(1);
               if (!imix || imix.status !== "BLOCKED" || imix.detail_sum_cents !== null) process.exit(1);
-              console.log("CLI JSON summary assertions passed.");
+
+              const sdata = JSON.parse(text.slice(idx2 + m2.length).trim());
+              if (sdata.global_issue_count !== 0 || sdata.settlements.length !== 4) process.exit(1);
+              const over = sdata.settlements.find((s) => s.invoice_id === "INV-OVERCHARGE");
+              const sum = sdata.settlements.find((s) => s.invoice_id === "INV-SUM-MISMATCH");
+              const uns = sdata.settlements.find((s) => s.invoice_id === "INV-UNSETTLED");
+              const both = sdata.settlements.find((s) => s.invoice_id === "INV-BOTH-GAPS");
+              if (!over || over.classification !== "CARRIER_OVERCHARGE" || over.expected_total_cents !== 13000 || over.invoice_gap_cents !== 0 || over.payment_gap_cents !== 500) process.exit(1);
+              if (!sum || sum.classification !== "DETAIL_SUM_MISMATCH" || sum.expected_total_cents !== 13000 || sum.invoice_gap_cents !== 500 || sum.payment_gap_cents !== 0) process.exit(1);
+              if (!uns || uns.classification !== "UNSETTLED_OVERBILL" || uns.settled_paid_cents !== null || uns.payment_gap_cents !== null || uns.billed_vs_expected_cents !== 500) process.exit(1);
+              if (!both || both.classification !== "DETAIL_SUM_MISMATCH_AND_OVERCHARGE" || both.invoice_gap_cents !== 500 || both.payment_gap_cents !== 500) process.exit(1);
+              console.log("CLI JSON & Settlement JSON assertions passed.");
             ' "${out}"
           done
 
